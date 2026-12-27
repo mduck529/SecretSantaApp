@@ -33,10 +33,10 @@ index 20cbe0c..dc04ec9 100644
  # Protects /api/cron/notify (Vercel sends it automatically when set)
  CRON_SECRET=
 diff --git a/apps/web/lib/email/send.ts b/apps/web/lib/email/send.ts
-index b57897c..447a19d 100644
+index 7b1221c..cecfa89 100644
 --- a/apps/web/lib/email/send.ts
 +++ b/apps/web/lib/email/send.ts
-@@ -37,7 +37,7 @@ export async function sendEmails(emails: readonly OutgoingEmail[]): Promise<bool
+@@ -52,7 +52,7 @@ export async function sendEmails(emails: readonly OutgoingEmail[]): Promise<bool
    try {
      for (const e of emails) {
        try {
@@ -44,7 +44,7 @@ index b57897c..447a19d 100644
 +        await transport.sendMail({ from: serverEnv.emailFrom(), replyTo: serverEnv.emailReplyTo(), to: e.to, subject: e.subject, html: e.html, text: e.text });
          results.push(true);
        } catch (err) {
-         console.error(`Email to ${e.to} failed`, err);
+         // No address and no raw error: SMTP errors quote the recipient, and after an add or
 diff --git a/apps/web/lib/env.ts b/apps/web/lib/env.ts
 index 18766fc..6081d76 100644
 --- a/apps/web/lib/env.ts
@@ -91,18 +91,19 @@ index 18766fc..6081d76 100644
    cronSecret: () => process.env.CRON_SECRET || null,
  };
 diff --git a/docs/SETUP.md b/docs/SETUP.md
-index 5f9e531..882ed0d 100644
+index a91066c..0eda713 100644
 --- a/docs/SETUP.md
 +++ b/docs/SETUP.md
-@@ -1,6 +1,6 @@
- # Account setup checklist
+@@ -2,7 +2,7 @@
+ 
+ > Written during the 2026 build and partly out of date. Start with [`HANDOFF.md`](../HANDOFF.md).
  
 -About 25–30 minutes. Do the steps in order; later steps use things from earlier ones.
 +About 30–40 minutes. Do the steps in order; later steps use things from earlier ones.
  **Never paste keys or passwords into chat.** Where Claude needs one, it will ask through a
  secure form, or you'll enter it directly in the service's dashboard.
  
-@@ -12,8 +12,12 @@ secure form, or you'll enter it directly in the service's dashboard.
+@@ -14,8 +14,12 @@ secure form, or you'll enter it directly in the service's dashboard.
     - Framework: Next.js (auto-detected)
     - Don't add environment variables yet; click **Deploy**. (The first deploy may fail
       until step 4 is done. That's expected.)
@@ -117,7 +118,7 @@ index 5f9e531..882ed0d 100644
  
  ## 2. Supabase (database and sign-in) — ~10 min
  
-@@ -27,7 +31,8 @@ secure form, or you'll enter it directly in the service's dashboard.
+@@ -29,7 +33,8 @@ secure form, or you'll enter it directly in the service's dashboard.
     - `service_role` key (secret: it bypasses all privacy rules; only goes into Vercel)
  3. **Authentication → URL Configuration**
     - Site URL: `https://YOUR-APP-URL`
@@ -127,7 +128,7 @@ index 5f9e531..882ed0d 100644
  4. **Sign-in link settings** (so the links in emails keep working for a day, and work on any device):
     - **Authentication → Providers → Email:** set *Email OTP Expiration* to `86400` (24 hours).
     - **Authentication → Emails → Templates:** in both **Magic Link** and **Confirm signup**, replace
-@@ -58,25 +63,29 @@ migrations they add; nothing is applied automatically.
+@@ -60,25 +65,29 @@ migrations they add; nothing is applied automatically.
  
  Never edit a migration that is already applied; add a new timestamped file instead.
  
@@ -173,7 +174,7 @@ index 5f9e531..882ed0d 100644
  
  ## 4. Connect them — ~5 min
  
-@@ -87,9 +96,11 @@ In Vercel → Project → **Settings → Environment Variables**, add (for Produ
+@@ -89,9 +98,11 @@ In Vercel → Project → **Settings → Environment Variables**, add (for Produ
  | `NEXT_PUBLIC_SUPABASE_URL` | Supabase Project URL |
  | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase `anon` key |
  | `SUPABASE_SERVICE_ROLE_KEY` | Supabase `service_role` key |
@@ -188,7 +189,7 @@ index 5f9e531..882ed0d 100644
  | `APP_URL` | `https://YOUR-APP-URL` |
  | `CRON_SECRET` | Any long random string (protects the email-sending job) |
  | `ORGANIZER_EMAILS` | Your own email address (comma-separate several). Only these people can start a group |
-@@ -98,4 +109,4 @@ Then **Deployments → ⋯ → Redeploy**.
+@@ -100,4 +111,4 @@ Then **Deployments → ⋯ → Redeploy**.
  
  ## 5. Tell Claude
  
