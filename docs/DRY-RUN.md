@@ -69,7 +69,7 @@ Do not add the family to this test group. Use a group named `DRY RUN - delete me
 
 ## 8. Clean up
 
-- [ ] Delete the `DRY RUN - delete me` group from the organizer page.
+- [ ] Delete the `DRY RUN - delete me` group. There is no button: see "Deleting a group" in [`HANDOFF.md`](../HANDOFF.md).
 - [ ] Confirm the group is gone from the testers' home pages.
 - [ ] Write down anything that confused you, in plain words, in the pull request or in
       `docs/TASKS.md` under the launch section.

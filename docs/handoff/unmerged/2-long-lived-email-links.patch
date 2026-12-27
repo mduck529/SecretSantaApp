@@ -1,0 +1,312 @@
+diff --git a/apps/web/.env.example b/apps/web/.env.example
+index 20cbe0c..1e6c015 100644
+--- a/apps/web/.env.example
++++ b/apps/web/.env.example
+@@ -20,6 +20,10 @@ ORGANIZER_EMAILS=
+ # Claude API key for gift ideas (server only). Leave empty to turn gift ideas off.
+ ANTHROPIC_API_KEY=
+ 
++# Optional: signs the sign-in links in emails (any long random string). Defaults to a key
++# derived from SUPABASE_SERVICE_ROLE_KEY. Changing it stops every link already sent.
++# EMAIL_LINK_SECRET=
++
+ # Public URL of the app, used in email links
+ APP_URL=http://localhost:3000
+ 
+diff --git a/apps/web/app/auth/confirm/actions.ts b/apps/web/app/auth/confirm/actions.ts
+index e8611b5..4581e64 100644
+--- a/apps/web/app/auth/confirm/actions.ts
++++ b/apps/web/app/auth/confirm/actions.ts
+@@ -3,32 +3,56 @@
+ import { redirect } from "next/navigation";
+ import type { EmailOtpType } from "@supabase/supabase-js";
+ import { createUserClient } from "@/lib/supabase/server";
++import { createAdminClient } from "@/lib/supabase/admin";
+ import { deadLinkOutcome, safeNext } from "@/lib/auth";
++import { emailLinkKey } from "@/lib/links";
++import { readLinkToken } from "@/lib/link-token";
+ 
+ const TYPES: EmailOtpType[] = ["magiclink", "email", "signup", "invite"];
+ 
+ export async function confirmSignIn(formData: FormData) {
+-  const tokenHash = String(formData.get("token_hash") ?? "");
+-  const rawType = String(formData.get("type") ?? "email") as EmailOtpType;
+-  const type = TYPES.includes(rawType) ? rawType : "email";
++  const link = String(formData.get("link") ?? "");
+   const next = safeNext(formData.get("next"));
+-  const email = String(formData.get("email") ?? "");
+-
+   const supabase = await createUserClient();
+-  const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+-  if (error) {
+-    // Links are one-time. Someone reopening an old email while still signed in is fine.
+-    const {
+-      data: { user },
+-    } = await supabase.auth.getUser();
+-    if (deadLinkOutcome(user?.email, email) === "go") {
+-      await supabase.rpc("claim_memberships");
+-      redirect(next);
++
++  // Links in our own emails (lib/links.ts): reusable until they expire.
++  let tokenHash = String(formData.get("token_hash") ?? "");
++  let type: EmailOtpType;
++  let email = String(formData.get("email") ?? "");
++  if (link) {
++    const token = readLinkToken(link, emailLinkKey());
++    if (token) email = token.email;
++    if (!token || token.expired) return goOrExpired(supabase, email, next);
++    // Mint a one-time Supabase token for this person and use it straight away.
++    const { data, error } = await createAdminClient().auth.admin.generateLink({ type: "magiclink", email: token.email });
++    if (error) {
++      console.error("confirmSignIn generateLink", error);
++      return goOrExpired(supabase, email, next);
+     }
+-    const params = new URLSearchParams({ expired: "1", next });
+-    if (email) params.set("email", email);
+-    redirect(`/login?${params}`);
++    tokenHash = data.properties.hashed_token;
++    type = "magiclink";
++  } else {
++    // Links from the sign-in form (Supabase's own email): one-time.
++    const rawType = String(formData.get("type") ?? "email") as EmailOtpType;
++    type = TYPES.includes(rawType) ? rawType : "email";
+   }
++
++  const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
++  if (error) return goOrExpired(supabase, email, next);
+   await supabase.rpc("claim_memberships");
+   redirect(next);
+ }
++
++/** The link didn't work. Someone already signed in as its owner is fine; anyone else gets a fresh link offer. */
++async function goOrExpired(supabase: Awaited<ReturnType<typeof createUserClient>>, email: string, next: string): Promise<never> {
++  const {
++    data: { user },
++  } = await supabase.auth.getUser();
++  if (deadLinkOutcome(user?.email, email) === "go") {
++    await supabase.rpc("claim_memberships");
++    redirect(next);
++  }
++  const params = new URLSearchParams({ expired: "1", next });
++  if (email) params.set("email", email);
++  redirect(`/login?${params}`);
++}
+diff --git a/apps/web/app/auth/confirm/page.tsx b/apps/web/app/auth/confirm/page.tsx
+index 53a394c..95f7747 100644
+--- a/apps/web/app/auth/confirm/page.tsx
++++ b/apps/web/app/auth/confirm/page.tsx
+@@ -3,27 +3,30 @@ import { Present } from "@/components/festive/present";
+ import { redirect } from "next/navigation";
+ import { deadLinkOutcome, safeNext } from "@/lib/auth";
+ import { createUserClient } from "@/lib/supabase/server";
++import { emailLinkKey } from "@/lib/links";
++import { readLinkToken } from "@/lib/link-token";
+ import { confirmSignIn } from "./actions";
+ 
+ export const metadata = { title: "Continue · Secret Santa" };
+ 
+ /**
+- * Sign-in links land here. The extra "Continue" tap keeps email link scanners
+- * (which open links automatically) from using up the one-time sign-in token.
++ * Sign-in links land here. The extra "Continue" tap means email link scanners
++ * (which open links automatically) never sign anyone in or use up a one-time token.
+  */
+ export default async function ConfirmPage({
+   searchParams,
+ }: {
+-  searchParams: Promise<{ token_hash?: string; type?: string; next?: string; email?: string }>;
++  searchParams: Promise<{ link?: string; token_hash?: string; type?: string; next?: string; email?: string }>;
+ }) {
+   const sp = await searchParams;
++  const linkEmail = sp.link ? readLinkToken(sp.link, emailLinkKey())?.email : sp.email;
+   // Already signed in as the person this link was sent to: skip straight to their page.
+-  if (sp.email) {
++  if (linkEmail) {
+     const supabase = await createUserClient();
+     const {
+       data: { user },
+     } = await supabase.auth.getUser();
+-    if (deadLinkOutcome(user?.email, sp.email) === "go") redirect(safeNext(sp.next));
++    if (deadLinkOutcome(user?.email, linkEmail) === "go") redirect(safeNext(sp.next));
+   }
+   return (
+     <main className="narrow center">
+@@ -32,6 +35,7 @@ export default async function ConfirmPage({
+         <p className="eyebrow">Secret Santa</p>
+         <h1>Something&apos;s waiting for you</h1>
+         <form action={confirmSignIn} className="stack">
++          <input type="hidden" name="link" value={sp.link ?? ""} />
+           <input type="hidden" name="token_hash" value={sp.token_hash ?? ""} />
+           <input type="hidden" name="type" value={sp.type ?? "email"} />
+           <input type="hidden" name="next" value={safeNext(sp.next)} />
+diff --git a/apps/web/lib/env.ts b/apps/web/lib/env.ts
+index 18766fc..15f2409 100644
+--- a/apps/web/lib/env.ts
++++ b/apps/web/lib/env.ts
+@@ -11,6 +11,11 @@ export const publicEnv = {
+ 
+ export const serverEnv = {
+   supabaseServiceRoleKey: () => required("SUPABASE_SERVICE_ROLE_KEY"),
++  /**
++   * Signs the sign-in links in our emails. Optional: falls back to the service-role key
++   * (a separate key is derived from it). Changing it stops every link already sent.
++   */
++  emailLinkSecret: () => process.env.EMAIL_LINK_SECRET || required("SUPABASE_SERVICE_ROLE_KEY"),
+   appUrl: () => required("APP_URL").replace(/\/+$/, ""),
+   /**
+    * SMTP login for sending email (Gmail by default). Optional in development: without
+diff --git a/apps/web/lib/link-token.ts b/apps/web/lib/link-token.ts
+new file mode 100644
+index 0000000..67a966e
+--- /dev/null
++++ b/apps/web/lib/link-token.ts
+@@ -0,0 +1,53 @@
++import { createHmac, timingSafeEqual } from "node:crypto";
++
++/**
++ * Reusable sign-in tokens for the links in our emails.
++ *
++ * Supabase keeps only one live sign-in link per person, so every new email used to
++ * break the link in every earlier one. These tokens are ours instead: each says
++ * "this email address, valid until this time", signed with a server-only key. Any
++ * number can be valid at once, and opening one doesn't use it up. When someone
++ * taps Continue, the server checks the token and signs them in.
++ *
++ * Format: v1.<base64url JSON {e: email, x: expiry in unix seconds}>.<base64url HMAC-SHA256>
++ */
++
++/** How long a link in an email keeps working. Long enough to cover the whole season. */
++export const LINK_TTL_SECONDS = 60 * 24 * 60 * 60; // 60 days
++
++const VERSION = "v1";
++
++/** The signing key, derived from a server secret so it's only usable for this purpose. */
++export function linkKey(serverSecret: string): Buffer {
++  return createHmac("sha256", serverSecret).update("secret-santa:email-link:v1").digest();
++}
++
++function sign(key: Buffer, data: string): string {
++  return createHmac("sha256", key).update(data).digest("base64url");
++}
++
++export function createLinkToken(email: string, key: Buffer, nowSeconds = Math.floor(Date.now() / 1000), ttlSeconds = LINK_TTL_SECONDS): string {
++  const payload = Buffer.from(JSON.stringify({ e: email.trim().toLowerCase(), x: nowSeconds + ttlSeconds })).toString("base64url");
++  const data = `${VERSION}.${payload}`;
++  return `${data}.${sign(key, data)}`;
++}
++
++/**
++ * Who a token was issued to and whether it has expired, or null if it's malformed or
++ * wasn't signed by us. Only sign someone in when `expired` is false.
++ */
++export function readLinkToken(token: unknown, key: Buffer, nowSeconds = Math.floor(Date.now() / 1000)): { email: string; expired: boolean } | null {
++  if (typeof token !== "string" || token.length > 2048) return null;
++  const [version, payload, signature, ...rest] = token.split(".");
++  if (version !== VERSION || payload === undefined || signature === undefined || rest.length) return null;
++  const expected = Buffer.from(sign(key, `${version}.${payload}`));
++  const given = Buffer.from(signature);
++  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
++  try {
++    const { e, x } = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { e?: unknown; x?: unknown };
++    if (typeof e !== "string" || !e.includes("@") || typeof x !== "number") return null;
++    return { email: e, expired: x <= nowSeconds };
++  } catch {
++    return null;
++  }
++}
+diff --git a/apps/web/lib/links.ts b/apps/web/lib/links.ts
+index dd30f87..c307999 100644
+--- a/apps/web/lib/links.ts
++++ b/apps/web/lib/links.ts
+@@ -1,11 +1,18 @@
+ import "server-only";
+ import { createAdminClient } from "./supabase/admin";
+ import { serverEnv } from "./env";
++import { createLinkToken, linkKey } from "./link-token";
++
++/** The key that signs the sign-in links in our emails. */
++export function emailLinkKey(): Buffer {
++  return linkKey(serverEnv.emailLinkSecret());
++}
+ 
+ /**
+- * A one-click sign-in link for emails. Opens a "Continue" page first so email
+- * link scanners can't use up the one-time token. If it has expired, that page
+- * offers to send a fresh link.
++ * A one-click sign-in link for emails. It keeps working until it expires
++ * (LINK_TTL_SECONDS), however many times it's opened and however many newer
++ * emails the person gets. It opens a "Continue" page first, so email link
++ * scanners that open links automatically never sign anyone in.
+  */
+ export async function signInLink(email: string, nextPath: string): Promise<string> {
+   const db = createAdminClient();
+@@ -14,13 +21,6 @@ export async function signInLink(email: string, nextPath: string): Promise<strin
+   if (createError && createError.code !== "email_exists" && !/already/i.test(createError.message)) {
+     throw createError;
+   }
+-  const { data, error } = await db.auth.admin.generateLink({ type: "magiclink", email });
+-  if (error) throw error;
+-  const params = new URLSearchParams({
+-    token_hash: data.properties.hashed_token,
+-    type: "magiclink",
+-    next: nextPath,
+-    email,
+-  });
++  const params = new URLSearchParams({ link: createLinkToken(email, emailLinkKey()), next: nextPath });
+   return `${serverEnv.appUrl()}/auth/confirm?${params}`;
+ }
+diff --git a/apps/web/test/link-token.test.ts b/apps/web/test/link-token.test.ts
+new file mode 100644
+index 0000000..459cde5
+--- /dev/null
++++ b/apps/web/test/link-token.test.ts
+@@ -0,0 +1,49 @@
++import { describe, expect, it } from "vitest";
++import { createLinkToken, LINK_TTL_SECONDS, linkKey, readLinkToken } from "@/lib/link-token";
++
++const key = linkKey("server-secret");
++const now = 1_800_000_000;
++
++describe("email sign-in link tokens", () => {
++  it("names who the link was sent to, and keeps working however often it's read", () => {
++    const token = createLinkToken(" Nav@Example.com ", key, now);
++    expect(readLinkToken(token, key, now)).toEqual({ email: "nav@example.com", expired: false });
++    expect(readLinkToken(token, key, now + 60)).toEqual({ email: "nav@example.com", expired: false });
++  });
++
++  it("an older link still works after a newer one is made", () => {
++    const first = createLinkToken("nav@example.com", key, now);
++    const second = createLinkToken("nav@example.com", key, now + 14 * 60);
++    expect(first).not.toBe(second);
++    expect(readLinkToken(first, key, now + 15 * 60)?.expired).toBe(false);
++    expect(readLinkToken(second, key, now + 15 * 60)?.expired).toBe(false);
++  });
++
++  it("expires after the TTL", () => {
++    const token = createLinkToken("nav@example.com", key, now);
++    expect(readLinkToken(token, key, now + LINK_TTL_SECONDS - 1)?.expired).toBe(false);
++    expect(readLinkToken(token, key, now + LINK_TTL_SECONDS)?.expired).toBe(true);
++  });
++
++  it("rejects links signed with another key", () => {
++    const token = createLinkToken("nav@example.com", linkKey("other-secret"), now);
++    expect(readLinkToken(token, key, now)).toBeNull();
++  });
++
++  it("rejects a link edited to point at someone else", () => {
++    const [v, , sig] = createLinkToken("nav@example.com", key, now).split(".");
++    const forged = Buffer.from(JSON.stringify({ e: "organizer@example.com", x: now + 999 })).toString("base64url");
++    expect(readLinkToken(`${v}.${forged}.${sig}`, key, now)).toBeNull();
++  });
++
++  it("rejects junk", () => {
++    for (const junk of [undefined, null, 42, "", "v1", "v1.a.b", "v2.a.b", "x".repeat(5000)]) {
++      expect(readLinkToken(junk, key, now)).toBeNull();
++    }
++  });
++
++  it("derives a purpose-specific key rather than using the server secret directly", () => {
++    expect(linkKey("server-secret").equals(Buffer.from("server-secret"))).toBe(false);
++    expect(linkKey("server-secret").equals(linkKey("server-secret"))).toBe(true);
++  });
++});

@@ -1,5 +1,7 @@
 # Launch guide
 
+> Written during the 2026 build and partly out of date. Start with [`HANDOFF.md`](../HANDOFF.md).
+
 _Written 2026-11-15 for the owner. Gift ideas are due **Fri Nov 20**._
 
 This is the order to do things in, with a checkbox for each. Nothing here needs code.
@@ -87,7 +89,7 @@ real people. Follow the checklist in [`DRY-RUN.md`](DRY-RUN.md); this is the sho
 - [ ] That tester's Santa gets the "updated their questionnaire" email.
 - [ ] Try **Remind**, fix a deliberately mistyped email and **Resend**, and remove one person.
 - [ ] Check every tester's **spam folder** and note if anything landed there.
-- [ ] **Delete the group** afterwards, and confirm it is gone from the testers' home pages.
+- [ ] **Delete the group** afterwards (see "Deleting a group" in [`HANDOFF.md`](../HANDOFF.md)), and confirm it is gone from the testers' home pages.
 
 If any step fails, stop and note the step. Do not launch until it works.
 Tell the testers it was a test, so nobody thinks they are already matched.

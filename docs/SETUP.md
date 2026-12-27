@@ -1,5 +1,7 @@
 # Account setup checklist
 
+> Written during the 2026 build and partly out of date. Start with [`HANDOFF.md`](../HANDOFF.md).
+
 About 25–30 minutes. Do the steps in order; later steps use things from earlier ones.
 **Never paste keys or passwords into chat.** Where Claude needs one, it will ask through a
 secure form, or you'll enter it directly in the service's dashboard.

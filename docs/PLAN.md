@@ -1,5 +1,7 @@
 # Secret Santa App — Product & Technical Plan
 
+> Written during the 2026 build and partly out of date. Start with [`HANDOFF.md`](../HANDOFF.md).
+
 _Last updated: 2026-11-06_
 
 ## 1. Goal and constraints

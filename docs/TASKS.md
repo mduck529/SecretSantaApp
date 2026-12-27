@@ -1,5 +1,7 @@
 # Status review and task plan
 
+> Written during the 2026 build and partly out of date. Start with [`HANDOFF.md`](../HANDOFF.md).
+
 _Reviewed 2026-11-11 (Wed). Family launch is **Fri Nov 13**. Gift ideas are due **Fri Nov 20**._
 
 This file is the working queue. [`PLAN.md`](PLAN.md) is the long-range product plan;
